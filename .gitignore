@@ -27,6 +27,8 @@ __pycache__/
 .ipynb_checkpoints/
 
 # --- Runtime data (never commit) ---
+# Local photos for the demo seed (often from the web: never publish them)
+server/prisma/demo-photos/
 data/
 snapshots/
 *.sqlite

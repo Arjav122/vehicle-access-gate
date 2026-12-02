@@ -206,3 +206,7 @@ Branch `phase-9-release`, from `main`. Moved ahead of Phase 8 at the owner's req
 - [ ] After deployment (Phase 8): live link + badge in README, tag `v2.0.0` with release notes, resume bullets
 - [ ] Owner: labelled photos for accuracy numbers (`anpr/DATASET.md`); optional self-trained detector for `models-v1`
 
+### After the owner's check (before deployment)
+- [x] Realistic demo (D39): 8 households with the owner's real plates and the cars from the photos, 4 unregistered regular visitors, a story-driven "right now"; README, screenshots and GIF re-taken (without the web photos, which stay local)
+- [x] Bugs found while building it, fixed with regression tests: a real Q in a plate series was refused (D37); shared snapshot images broke in the browser (D38). [PR #10](https://github.com/Arjav122/vehicle-access-gate/pull/10) merged
+

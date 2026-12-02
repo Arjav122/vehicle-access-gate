@@ -226,7 +226,7 @@ describe("demo reset", () => {
       },
       { timeout: 30_000, interval: 200 },
     );
-    expect(await prisma.flat.count()).toBe(40);
+    expect(await prisma.flat.count()).toBe(8);
     expect(await prisma.device.count()).toBe(4);
     const login = await api
       .as()
