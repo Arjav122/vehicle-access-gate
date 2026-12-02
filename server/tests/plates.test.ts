@@ -43,7 +43,6 @@ describe("plateKind / normalizePlate (typed plates are validated, never repaired
     ["UP00AB1234", "district 00"],
     ["UP16AB0000", "number 0000"],
     ["UP16IO1234", "I and O never appear in a series"],
-    ["UP16QA1234", "Q never appears in a series"],
     ["UP16ABCD1234", "4-letter series"],
     ["UP16AB12345", "5-digit number"],
     ["22BH0000AA", "BH number 0000"],
@@ -132,6 +131,16 @@ describe("repairPlate: OCR reads → most likely valid plate", () => {
       const r = repairPlate(raw);
       if (r) expect(r.plate.slice(4)).not.toMatch(/[IOQ]/);
     }
+  });
+
+  // Regression: a real Delhi plate (owner's photo) was refused because Q was banned outright.
+  it.each([
+    ["DL7CQ1939", "DL7CQ1939"],
+    ["DL 7C Q 1939", "DL7CQ1939"],
+    ["UP16QA1234", "UP16QA1234"],
+  ])("accepts a Q that is really on the plate: %s → %s", (raw, plate) => {
+    expect(repairPlate(raw)).toMatchObject({ plate, fixes: 0 });
+    expect(normalizePlate(raw)).toBe(plate);
   });
 });
 

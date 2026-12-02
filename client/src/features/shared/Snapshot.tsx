@@ -1,8 +1,7 @@
-// A gate event's camera snapshot. It needs the access token, so it is fetched as a blob and
-// shown from an object URL (freed when the image leaves the cache).
+// A gate event's camera snapshot. It needs the access token, so it is fetched with it and shown
+// from a data: URL kept in the query cache (shared safely by every place showing the photo).
 import { useQuery } from "@tanstack/react-query";
 import { ImageOff } from "lucide-react";
-import { useEffect } from "react";
 import { fetchImageUrl } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -24,14 +23,6 @@ export function Snapshot({
     gcTime: 5 * 60_000,
     retry: false,
   });
-  // Free the object URL when this image leaves the cache.
-  useEffect(() => {
-    const url = q.data;
-    return () => {
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [q.data]);
-
   const box = cn(
     "grid shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-muted text-muted-foreground",
     className,
