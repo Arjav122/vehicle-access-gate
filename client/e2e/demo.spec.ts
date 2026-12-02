@@ -34,11 +34,12 @@ test("demo frames", async ({ browser, page, request }) => {
   const admin = await token(request, "admin@example.com");
   const cameras = await testCameras(request, admin);
   const vehicles = (await (
-    await request.get("/api/vehicles?limit=1&isActive=true", {
+    await request.get("/api/vehicles?limit=50&isActive=true", {
       headers: { Authorization: `Bearer ${admin}` },
     })
   ).json()) as { items: { plate: string; flatLabel: string }[] };
-  const car = vehicles.items[0];
+  // A car whose plate has a 0, so the "O/0 mix-up repaired" caption is true.
+  const car = vehicles.items.find((v) => v.plate.includes("0")) ?? vehicles.items[0];
   if (!car) throw new Error("Seed the database first");
 
   await page.addInitScript(() => {

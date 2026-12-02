@@ -379,6 +379,23 @@ One section per decision: context, decision, alternatives, consequences. Newest 
 - **Decision:** the fetched image becomes a self-contained `data:` URL, kept in the query cache (5-minute gcTime). There is no object URL to revoke, and no per-component cleanup.
 - **Consequences:** slightly more memory per cached image, which is fine for thumbnails. A regression test renders two copies, unmounts one, and checks the other still shows. The production Content-Security-Policy (Phase 8) must allow `img-src data:`.
 
+## D39. A small, realistic demo society built around real plates
+
+- **Context:** brief §13 asked for about 40 flats, 60 residents and 80 random cars. After testing it by hand, the owner wanted a demo that looks real and that the laptop webcam can read end to end, using photos of real cars.
+- **Decision (owner's choice, replaces the §13 sizes):**
+  - **8 households** (A-101 … D-401) and **13 residents**, each household with one real Indian plate. The make, model and colour come from the photos: `MH20DV2366` Skoda Superb, `MH20EE7598` Skoda Octavia, `MH20EJ0365` Skoda Kodiaq, `MH13AZ9456` BMW X1, `TN09BY9726` Maruti Ciaz, and three Wagon Rs (`GJ03MB9792`, `WB25M2455` with a yellow taxi plate, `DL2CBF3116`).
+  - **4 regular visitors whose cars are deliberately not registered**, so the camera reads them as new cars: `MH12DE1433` (Ford Fiesta), `KA02MP9657` (Honda City), `GJ10DE4810` (Maruti Alto) and `DL7CQ1939` (Hyundai Creta). Each keeps visiting the same flat, so they appear under "Frequent visitors". Deliveries and cabs still use random plates.
+  - The **"right now" state tells a story:**
+    - Priya's father waits for A-101's approval;
+    - a Honda City is at the barrier, not yet registered;
+    - two regular visitors are inside;
+    - plus an overstay, a call task, unclear reads and a watchlist alert.
+  - The demo logins are unchanged.
+  - **Optional local photos:** `server/prisma/demo-photos/<PLATE>.jpg` are attached as camera snapshots, each saved once and shared by every read of that plate. The folder is git-ignored, because photos from the web must not be published. The published screenshots and GIF are taken without them.
+- **Consequences:**
+  - A full reseed now takes about 30 seconds and gives about 430 reads and 105 visits.
+  - Building this demo found two real bugs: Q in a plate series (D37) and shared snapshot URLs (D38).
+
 ## Deferred
 
 - **Telegram approvals** (stretch): not built in Phase 4. The approval service already takes a `channel`, so the webhook only needs to call `residentDecides(…, "telegram")`.

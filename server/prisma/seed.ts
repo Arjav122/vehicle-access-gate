@@ -9,11 +9,14 @@
 // Safety: refuses to touch a database that is not on this machine / in docker compose
 // unless --allow-remote is passed.
 //
-// People, flats, vehicles, gates, devices and the watchlist, then 14 days of closed history
+// 8 households (the owner's real plates), gates, devices and the watchlist, then 14 days of closed history
 // plus a small "right now" state, both relative to the moment you run it. History goes through
 // the same services the API uses (camera reads → ingestRead, guard registration, resident
 // answers), so the scheduled jobs find nothing left to repeat.
-import { pathToFileURL } from "node:url";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { hashPassword } from "../src/services/auth.js";
 import { prisma, withTx } from "../src/db.js";
 import { config } from "../src/config.js";
@@ -23,6 +26,7 @@ import { guardDecides, requestApproval, residentDecides } from "../src/services/
 import { ingestRead, reviewEvent } from "../src/services/gateEvents.js";
 import { hashCode, newCode } from "../src/services/guestPasses.js";
 import { normalizePlate } from "../src/services/plates.js";
+import { detectImageType, saveSnapshot, snapshotKey } from "../src/services/storage.js";
 import { registerVisit, transitionVisit } from "../src/services/visits.js";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "postgres", "::1"]);
@@ -95,26 +99,138 @@ const LAST = [
   "Bhatia",
   "Rao",
 ];
-const CARS = [
-  "Maruti Swift",
-  "Maruti Baleno",
-  "Hyundai Creta",
-  "Hyundai i20",
-  "Tata Nexon",
-  "Tata Punch",
-  "Mahindra XUV700",
-  "Kia Seltos",
-  "Honda City",
-  "Toyota Innova Crysta",
+interface Household {
+  flat: string;
+  plate: string;
+  vehicleType: "car" | "two_wheeler";
+  makeModel: string;
+  colour: string;
+  /** First person = the flat's primary contact. */
+  people: { name: string; email: string; type: "owner" | "tenant" | "family" }[];
+}
+
+const HOUSEHOLDS: Household[] = [
+  {
+    flat: "A-101",
+    plate: "MH20DV2366",
+    vehicleType: "car",
+    makeModel: "Skoda Superb",
+    colour: "Silver",
+    people: [
+      { name: "Priya Sharma", email: "resident@example.com", type: "owner" },
+      { name: "Rohan Sharma", email: "rohan.sharma@example.com", type: "family" },
+    ],
+  },
+  {
+    flat: "A-102",
+    plate: "MH20EE7598",
+    vehicleType: "car",
+    makeModel: "Skoda Octavia",
+    colour: "Grey",
+    people: [
+      { name: "Aditya Kulkarni", email: "aditya.kulkarni@example.com", type: "owner" },
+      { name: "Sneha Kulkarni", email: "sneha.kulkarni@example.com", type: "family" },
+    ],
+  },
+  {
+    flat: "A-201",
+    plate: "MH20EJ0365",
+    vehicleType: "car",
+    makeModel: "Skoda Kodiaq",
+    colour: "Black",
+    people: [{ name: "Sameer Deshmukh", email: "sameer.deshmukh@example.com", type: "tenant" }],
+  },
+  {
+    flat: "B-101",
+    plate: "MH13AZ9456",
+    vehicleType: "car",
+    makeModel: "BMW X1",
+    colour: "Brown",
+    people: [
+      { name: "Vikram Patil", email: "vikram.patil@example.com", type: "owner" },
+      { name: "Anjali Patil", email: "anjali.patil@example.com", type: "family" },
+    ],
+  },
+  {
+    flat: "B-202",
+    plate: "TN09BY9726",
+    vehicleType: "car",
+    makeModel: "Maruti Suzuki Ciaz",
+    colour: "White",
+    people: [
+      { name: "Karthik Iyer", email: "karthik.iyer@example.com", type: "owner" },
+      { name: "Meera Iyer", email: "meera.iyer@example.com", type: "family" },
+    ],
+  },
+  {
+    flat: "C-301",
+    plate: "GJ03MB9792",
+    vehicleType: "car",
+    makeModel: "Maruti Suzuki Wagon R",
+    colour: "White",
+    people: [{ name: "Hardik Patel", email: "hardik.patel@example.com", type: "owner" }],
+  },
+  {
+    flat: "C-302",
+    plate: "WB25M2455",
+    vehicleType: "car",
+    makeModel: "Maruti Suzuki Wagon R (taxi, yellow plate)",
+    colour: "White",
+    people: [{ name: "Arnab Banerjee", email: "arnab.banerjee@example.com", type: "tenant" }],
+  },
+  {
+    flat: "D-401",
+    plate: "DL2CBF3116",
+    vehicleType: "car",
+    makeModel: "Maruti Suzuki Wagon R",
+    colour: "Silver",
+    people: [
+      { name: "Neha Malhotra", email: "neha.malhotra@example.com", type: "owner" },
+      { name: "Kabir Malhotra", email: "kabir.malhotra@example.com", type: "family" },
+    ],
+  },
 ];
-const TWO_WHEELERS = [
-  "Honda Activa",
-  "TVS Jupiter",
-  "Royal Enfield Classic 350",
-  "Bajaj Pulsar",
-  "Hero Splendor",
-];
-const COLOURS = ["White", "Silver", "Grey", "Black", "Red", "Blue"];
+
+/**
+ * Regular visitors: real cars that are NOT registered to any flat, so the camera (and the
+ * webcam demo) reads them as "New car: register the visitor". They keep coming back to the
+ * same flat, so they show up under "Frequent visitors".
+ */
+const REGULAR_VISITORS = [
+  {
+    plate: "MH12DE1433",
+    car: "Ford Fiesta",
+    name: "Sunil Joshi",
+    flat: "A-101",
+    category: "guest",
+    purpose: "Family visit (Priya's father)",
+  },
+  {
+    plate: "KA02MP9657",
+    car: "Honda City",
+    name: "Rahul Menon",
+    flat: "B-202",
+    category: "guest",
+    purpose: "Friends over",
+  },
+  {
+    plate: "GJ10DE4810",
+    car: "Maruti Suzuki Alto",
+    name: "Ramesh Prajapati",
+    flat: "C-301",
+    category: "service",
+    purpose: "Home tuition",
+  },
+  {
+    plate: "DL7CQ1939",
+    car: "Hyundai Creta",
+    name: "Vivek Arora",
+    flat: "D-401",
+    category: "guest",
+    purpose: "Weekend visit",
+  },
+] as const;
+
 const SERIES_LETTERS = Array.from("ABCDEFGHJKLMNPRSTUVWXYZ"); // no I, O, Q
 
 /** A valid plate from the NCR region (mostly UP16 / UP14, some DL, HR and BH). */
@@ -126,14 +242,6 @@ function randomPlate(): string {
   if (roll < 0.25) return `DL${String(between(1, 14))}C${letters(2)}${digits(4)}`;
   if (roll < 0.35) return `HR${pick(["26", "51", "29"])}${letters(2)}${digits(4)}`;
   return `UP${pick(["16", "14"])}${letters(2)}${digits(4)}`;
-}
-
-function personEmail(first: string, last: string, used: Set<string>): string {
-  const base = `${first}.${last}`.toLowerCase();
-  let email = `${base}@example.com`;
-  for (let n = 2; used.has(email); n++) email = `${base}${String(n)}@example.com`;
-  used.add(email);
-  return email;
 }
 
 const phone = () => `+91${String(between(7, 9))}${String(between(100_000_000, 999_999_999))}`;
@@ -202,7 +310,6 @@ export async function seedSociety(
 
   // One hash for every demo account: argon2 is slow on purpose, and these share a password.
   const passwordHash = await hashPassword(config.DEMO_PASSWORD);
-  const usedEmails = new Set(["admin@example.com", "guard@example.com", "resident@example.com"]);
 
   // Staff.
   await prisma.user.create({
@@ -240,35 +347,22 @@ export async function seedSociety(
     ],
   });
 
-  // 40 flats: blocks A–D, floors 1–5, two flats per floor (A-101, A-102 … D-502).
+  // 8 households, each with its car (plates chosen by the owner so the webcam demo can read
+  // real plates). A-101's primary contact is the demo resident.
   const flats = [];
-  for (const block of ["A", "B", "C", "D"]) {
-    for (let floor = 1; floor <= 5; floor++) {
-      for (let n = 1; n <= 2; n++) {
-        flats.push(
-          await prisma.flat.create({
-            data: { block, number: `${String(floor)}0${String(n)}`, floor },
-          }),
-        );
-      }
-    }
-  }
-
-  // Residents: one primary contact per flat, plus family in half the flats (~60 people).
   let residents = 0;
-  for (const [i, flat] of flats.entries()) {
-    const last = pick(LAST);
-    const people: { first: string; type: "owner" | "tenant" | "family"; primary: boolean }[] = [
-      { first: pick(FIRST), type: random() < 0.75 ? "owner" : "tenant", primary: true },
-    ];
-    if (i % 2 === 0) people.push({ first: pick(FIRST), type: "family", primary: false });
-
-    for (const [j, p] of people.entries()) {
-      const demo = i === 0 && j === 0; // A-101's primary contact is the demo resident
+  let vehicles = 0;
+  for (const h of HOUSEHOLDS) {
+    const [block = "A", number = "101"] = h.flat.split("-");
+    const flat = await prisma.flat.create({
+      data: { block, number, floor: Number(number.slice(0, -2)) },
+    });
+    flats.push(flat);
+    for (const [j, person] of h.people.entries()) {
       const user = await prisma.user.create({
         data: {
-          email: demo ? "resident@example.com" : personEmail(p.first, last, usedEmails),
-          fullName: demo ? "Priya Sharma" : `${p.first} ${last}`,
+          email: person.email,
+          fullName: person.name,
           phone: phone(),
           role: "resident",
           passwordHash,
@@ -278,35 +372,23 @@ export async function seedSociety(
         data: {
           userId: user.id,
           flatId: flat.id,
-          residentType: p.type,
-          isPrimaryContact: p.primary,
+          residentType: person.type,
+          isPrimaryContact: j === 0,
         },
       });
       residents++;
     }
-  }
-
-  // Vehicles: 1–3 per flat (~80), every plate valid and unique.
-  const plates = new Set<string>();
-  let vehicles = 0;
-  for (const flat of flats) {
-    for (let k = 0, count = between(1, 3); k < count; k++) {
-      let plate = randomPlate();
-      while (plates.has(plate) || !normalizePlate(plate)) plate = randomPlate();
-      plates.add(plate);
-      const twoWheeler = random() < 0.3;
-      await prisma.vehicle.create({
-        data: {
-          flatId: flat.id,
-          plateRaw: plate,
-          plateNormalized: plate,
-          vehicleType: twoWheeler ? "two_wheeler" : "car",
-          makeModel: pick(twoWheeler ? TWO_WHEELERS : CARS),
-          colour: pick(COLOURS),
-        },
-      });
-      vehicles++;
-    }
+    await prisma.vehicle.create({
+      data: {
+        flatId: flat.id,
+        plateRaw: h.plate,
+        plateNormalized: h.plate,
+        vehicleType: h.vehicleType,
+        makeModel: h.makeModel,
+        colour: h.colour,
+      },
+    });
+    vehicles++;
   }
 
   // Gates and their cameras. Keys are shown once, here.
@@ -440,9 +522,36 @@ interface VisitorOptions {
   category?: Category;
   /** The flat being visited (default: random; regular visitors keep their own flat). */
   flatIndex?: number;
+  /** Index into REGULAR_VISITORS to force one; -1 = never a regular (default: sometimes). */
+  regular?: number;
+}
+
+/**
+ * Optional local photos, `prisma/demo-photos/<PLATE>.jpg` (git-ignored: photos from the web
+ * must not be published). Each is saved ONCE as a snapshot, and every camera read of that
+ * plate points at it, so the guard's arrivals show the real car. No folder → no snapshots.
+ */
+async function saveDemoPhotos(now: Date): Promise<Map<string, string>> {
+  const keys = new Map<string, string>();
+  const dir = fileURLToPath(new URL("./demo-photos/", import.meta.url));
+  if (!existsSync(dir)) return keys;
+  for (const file of readdirSync(dir)) {
+    const data = readFileSync(join(dir, file));
+    const type = detectImageType(data);
+    if (!type) continue;
+    const plate = file.replace(/\.[^.]+$/, "").toUpperCase();
+    // A fixed id per plate (the key format wants a UUID), so reseeding overwrites, not piles up.
+    const h = createHash("sha256").update(plate).digest("hex");
+    const id = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+    const key = snapshotKey(id, now, type.ext);
+    await saveSnapshot(key, data);
+    keys.set(plate, key);
+  }
+  return keys;
 }
 
 async function seedHistory(lanes: Lane[], now: Date) {
+  const photoKeys = await saveDemoPhotos(now);
   const lane = (gate: number, direction: "entry" | "exit") =>
     lanes.filter((l) => l.direction === direction)[gate] as Lane;
   const guards = await prisma.user.findMany({
@@ -455,22 +564,30 @@ async function seedHistory(lanes: Lane[], now: Date) {
     include: { residents: { where: { isPrimaryContact: true } } },
     orderBy: [{ block: "asc" }, { number: "asc" }],
   });
-  const residentPlates = new Set(vehicles.map((v) => v.plateNormalized));
+  const residentPlates = new Set([
+    ...vehicles.map((v) => v.plateNormalized),
+    ...REGULAR_VISITORS.map((r) => r.plate),
+  ]);
   const visitorPlate = () => {
     let p = randomPlate();
     while (residentPlates.has(p) || !normalizePlate(p)) p = randomPlate();
     return p;
   };
-  // Regular visitors (the maid's scooter, the family that visits on Sundays) come back.
-  const regulars = Array.from({ length: 12 }, () => ({
-    plate: visitorPlate(),
-    name: `${pick(FIRST)} ${pick(LAST)}`,
-    flat: pick(flats),
+  const regulars = REGULAR_VISITORS.map((r) => ({
+    ...r,
+    flat: flats.find((f) => `${f.block}-${f.number}` === r.flat) ?? pick(flats),
   }));
 
   let events = 0;
   let visits = 0;
-  const camera = async (l: Lane, plate: string, at: Date, confidence = 0.9 + random() * 0.09) => {
+  /** One camera read. `photoOf`: whose photo to attach (a blurry read still shows the car). */
+  const camera = async (
+    l: Lane,
+    plate: string,
+    at: Date,
+    confidence = 0.9 + random() * 0.09,
+    photoOf = plate,
+  ) => {
     events++;
     const result = await ingestRead({
       deviceId: l.deviceId,
@@ -479,6 +596,7 @@ async function seedHistory(lanes: Lane[], now: Date) {
       plateText: plate,
       confidence,
       capturedAt: at,
+      snapshotKey: photoKeys.get(photoOf) ?? null,
     });
     return result.event;
   };
@@ -492,13 +610,18 @@ async function seedHistory(lanes: Lane[], now: Date) {
 
   /** One visitor: camera read → guard registers → answer → (maybe) exit read. */
   async function visitor(arrival: Date, opts: VisitorOptions = {}) {
-    const regular = opts.flatIndex === undefined && random() < 0.3 ? pick(regulars) : null;
+    const regular =
+      opts.regular !== undefined
+        ? (regulars[opts.regular] ?? null)
+        : opts.flatIndex === undefined && random() < 0.35
+          ? pick(regulars)
+          : null;
     const flat =
       regular?.flat ??
       (opts.flatIndex !== undefined ? flats[opts.flatIndex] : undefined) ??
       pick(flats);
     const plate = regular?.plate ?? visitorPlate();
-    const category = opts.category ?? pickCategory();
+    const category: Category = regular?.category ?? opts.category ?? pickCategory();
     const gate = category === "delivery" || category === "service" ? 1 : 0;
     const read = await camera(lane(gate, "entry"), plate, arrival);
     if (read.visitId || read.matchResult !== "unknown") return;
@@ -511,7 +634,7 @@ async function seedHistory(lanes: Lane[], now: Date) {
           flatId: flat.id,
           category,
           visitor: { fullName: regular?.name ?? `${pick(FIRST)} ${pick(LAST)}`, phone: phone() },
-          purpose: pick(PURPOSES[category]),
+          purpose: regular?.purpose ?? pick(PURPOSES[category]),
           gateEventId: read.id,
         },
         guard(),
@@ -538,7 +661,7 @@ async function seedHistory(lanes: Lane[], now: Date) {
     const after = await prisma.visit.findUniqueOrThrow({ where: { id: visit.id } });
     if (after.status !== "inside" || !after.enteredAt || opts.stay === null) return;
     const limit = LIMITS[category];
-    const overstays = opts.stay === undefined ? random() < 0.12 : opts.stay > limit;
+    const overstays = opts.stay === undefined ? !regular && random() < 0.12 : opts.stay > limit;
     const stay =
       opts.stay ??
       (overstays
@@ -560,7 +683,7 @@ async function seedHistory(lanes: Lane[], now: Date) {
 
     // Resident cars: out in the morning rush, back in the evening.
     for (const v of vehicles) {
-      if (random() > 0.45) continue;
+      if (random() > 0.8) continue;
       const out = at(rushMinute("morning"));
       const back = at(rushMinute("evening"));
       if (out.getTime() > cutoff) continue;
@@ -568,8 +691,8 @@ async function seedHistory(lanes: Lane[], now: Date) {
       if (back.getTime() <= cutoff) await camera(lane(0, "entry"), v.plateNormalized, back);
     }
 
-    // Visitors: 10–16 a day.
-    for (let k = 0, n = between(10, 16); k < n; k++) {
+    // Visitors: 5–9 a day (8 households).
+    for (let k = 0, n = between(5, 9); k < n; k++) {
       const roll = random();
       const kind = roll < 0.2 ? "morning" : roll < 0.4 ? "evening" : "day";
       const arrival = at(rushMinute(kind));
@@ -586,6 +709,7 @@ async function seedHistory(lanes: Lane[], now: Date) {
         v.plateNormalized.slice(0, -1) + "?",
         when,
         0.42 + random() * 0.3,
+        v.plateNormalized,
       );
       if (blurry.needsReview) {
         const fixedAt = new Date(when.getTime() + 2 * MIN);
@@ -613,16 +737,30 @@ async function seedHistory(lanes: Lane[], now: Date) {
   // ---------- Right now ----------
   const ago = (minutes: number) => new Date(now.getTime() - minutes * MIN);
   // Inside, in time.
-  await visitor(ago(8), { category: "delivery", answer: "approve", stay: null });
-  await visitor(ago(70), { category: "guest", answer: "approve", stay: null });
-  await visitor(ago(150), { category: "service", answer: "approve", stay: null });
+  await visitor(ago(8), { category: "delivery", answer: "approve", stay: null, regular: -1 });
+  // Vivek Arora's Creta (DL7CQ1939) is visiting D-401.
+  await visitor(ago(70), { answer: "approve", stay: null, regular: 3 });
+  // Ramesh Prajapati (GJ10DE4810) is tutoring at C-301.
+  await visitor(ago(50), { answer: "approve", stay: null, regular: 2 });
   // Past the limit: the escalation job sends the overstay emails and creates the call task.
-  await visitor(ago(LIMITS.cab + 40), { category: "cab", answer: "approve", stay: null });
-  await visitor(ago(LIMITS.delivery + 75), { category: "delivery", answer: "approve", stay: null });
+  await visitor(ago(LIMITS.cab + 40), {
+    category: "cab",
+    answer: "approve",
+    stay: null,
+    regular: -1,
+  });
+  await visitor(ago(LIMITS.delivery + 75), {
+    category: "delivery",
+    answer: "approve",
+    stay: null,
+    regular: -1,
+  });
   // Waiting for the demo resident of A-101 (the approval runs out about 3 minutes after seeding).
-  await visitor(ago(0.5), { category: "guest", flatIndex: 0 });
+  // Priya's father (MH12DE1433) is at the gate: A-101 has to approve.
+  await visitor(ago(0.5), { regular: 0 });
   // An unknown car at the barrier that the guard has not registered yet.
-  await camera(lane(0, "entry"), visitorPlate(), ago(1.5));
+  // Rahul Menon's Honda City (KA02MP9657) just arrived; the guard hasn't registered it yet.
+  await camera(lane(0, "entry"), "KA02MP9657", ago(1.5));
   // Two unclear reads in the review queue.
   await camera(lane(0, "entry"), "UP16 A? 12?4", ago(4), 0.46);
   await camera(lane(1, "entry"), "HR2? DK 00", ago(12), 0.38);

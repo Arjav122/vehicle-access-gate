@@ -88,7 +88,7 @@ not collected yet.
 | What | Result | How it was measured |
 |---|---|---|
 | Plate detector speed (ONNX FP32, CPU) | **49.1 ms** median, 56.1 ms p95 | 200 runs on a 1280×720 frame, AMD Ryzen 7 4800H, ONNX Runtime 1.32 ([`anpr/eval/results/latency-dev-laptop.md`](anpr/eval/results/latency-dev-laptop.md)) |
-| Automated tests | **615** server · **48** client · **68** ANPR · **3** browser journeys | `npm test`, `pytest`, `npm run e2e` (all in CI) |
+| Automated tests | **617** server · **50** client · **68** ANPR · **3** browser journeys | `npm test`, `pytest`, `npm run e2e` (all in CI) |
 | Server `services/` coverage | **96.6 %** lines, 86.4 % branches | Vitest + v8 (threshold 80 %) |
 | Plate detection mAP | TBD | needs labelled photos ([`anpr/DATASET.md`](anpr/DATASET.md)) |
 | End-to-end exact-plate accuracy | TBD | needs labelled photos ([`anpr/DATASET.md`](anpr/DATASET.md)) |
@@ -123,8 +123,20 @@ docker compose exec server npm run seed -- --reset
 ```
 
 Open **http://127.0.0.1:5173** and click **Try demo as Guard / Resident / Admin**. The seed
-creates "Green Valley Residency, Greater Noida": 40 flats, 60 residents, 81 cars, 14 days of
-history and a live "right now" state.
+creates "Green Valley Residency, Greater Noida": 8 households with 13 residents and their 8 cars
+(real Indian plates such as `MH20DV2366` and `DL2CBF3116`), 4 regular visitors' cars that are
+*not* registered (so the camera treats them as new visitors), 14 days of history, and a live
+"right now" state: a visitor waiting for A-101's approval, cars inside, an overstay, a call task,
+unclear reads and a watchlist alert.
+
+| Login | Who |
+|---|---|
+| `guard@example.com` | Ramesh Kumar, gate guard |
+| `resident@example.com` | Priya Sharma, flat A-101 (Skoda Superb, `MH20DV2366`) |
+| `admin@example.com` | Rakesh Khanna, society secretary |
+
+The password for all of them is `demo-password-change-me` (the `DEMO_PASSWORD` in
+`docker-compose.yml`). The login page fills it in for you.
 
 | Service | URL |
 |---|---|
