@@ -63,7 +63,25 @@ export function errorMessage(err: unknown): string {
 export async function fetchImageUrl(path: string): Promise<string> {
   const res = await authedFetch(new Request(absoluteUrl(path)));
   if (!res.ok) throw new ApiError(res.status, "Snapshot not available");
-  return URL.createObjectURL(await res.blob());
+  return blobToDataUrl(await res.blob());
+}
+
+/**
+ * A self-contained `data:` URL. Not a blob URL: the cached image is shared by every place that
+ * shows it (arrivals, review queue…), and a blob URL revoked by one of them broke the others.
+ */
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      // readAsDataURL always produces a string
+      resolve(typeof reader.result === "string" ? reader.result : "");
+    };
+    reader.onerror = () => {
+      reject(reader.error ?? new Error("Could not read the image"));
+    };
+    reader.readAsDataURL(blob);
+  });
 }
 
 /**

@@ -367,6 +367,18 @@ One section per decision: context, decision, alternatives, consequences. Newest 
 - **Found during verification:** one full server test run failed inside a demo reset that ran while the simulator was posting traffic (the reset's `TRUNCATE` failed). Five isolated re-runs passed, and the original error text was lost, so the cause is **not confirmed**. The plausible one is Postgres choosing the `TRUNCATE` as a deadlock victim against an in-flight write. The reset now retries up to five times on SQLSTATE `40P01` (`retryOnDeadlock`, unit-tested); any other error still fails at once.
 - **Consequences:** the GitHub repository is complete and reviewable before anything goes online. `docs/deployment.md` holds the reviewed deployment plan, marked "not deployed yet".
 
+## D37. A real Q in a plate series is accepted
+
+- **Context:** brief §10.1 says repair must "never produce I, O or Q in a series". The validator applied it as "never *accept* Q", and refused a real Delhi plate from the owner's photos, `DL 7C Q 1939`. Every read of that car went to the review queue as "not a valid Indian plate".
+- **Decision:** I and O stay forbidden in a series, because they are look-alikes of 1 and 0 and real series skip them. Q is accepted when the camera really reads one. Repair still never *produces* a Q: no look-alike swap maps to it (the pairs are O/0, I/1, B/8, S/5, Z/2, G/6, T/7, A/4). This keeps the brief's intent while allowing the real plate.
+- **Consequences:** regression tests cover `DL7CQ1939` and `UP16QA1234`. The test that every repair avoids I, O and Q still passes.
+
+## D38. Camera snapshots are kept as data: URLs in the browser
+
+- **Context:** snapshots need the access token, so the client fetched each one and showed it from a blob URL cached in TanStack Query. The same snapshot is shown in several places (arrivals, the review queue), and each `<Snapshot>` revoked the shared URL when it unmounted. React's development double-mount revoked it at once, so photos showed as broken images. It went unnoticed because the seeded demo had no snapshots until real photos were added.
+- **Decision:** the fetched image becomes a self-contained `data:` URL, kept in the query cache (5-minute gcTime). There is no object URL to revoke, and no per-component cleanup.
+- **Consequences:** slightly more memory per cached image, which is fine for thumbnails. A regression test renders two copies, unmounts one, and checks the other still shows. The production Content-Security-Policy (Phase 8) must allow `img-src data:`.
+
 ## Deferred
 
 - **Telegram approvals** (stretch): not built in Phase 4. The approval service already takes a `channel`, so the webhook only needs to call `residentDecides(…, "telegram")`.

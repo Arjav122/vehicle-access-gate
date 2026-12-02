@@ -46,9 +46,11 @@ export const STATE_CODES = new Set([
   "WB",
 ]);
 
-// Series letters never use I, O or Q (they look like 1 and 0).
-const SERIES = "[A-HJ-NPR-Z]";
-const FORBIDDEN_IN_SERIES = new Set(["I", "O", "Q"]);
+// Series letters never use I or O (they look like 1 and 0). Q is rare but real (a Delhi
+// plate "DL 7C Q 1939" was wrongly refused); repair never *produces* a Q, because no
+// look-alike swap maps to it, so allowing it only accepts plates that really show one.
+const SERIES = "[A-HJ-NP-Z]";
+const FORBIDDEN_IN_SERIES = new Set(["I", "O"]);
 
 /** State + district (1–2 digits) + series (0–3 letters) + number (1–4 digits), e.g. UP16AB1234. */
 const STANDARD = new RegExp(`^([A-Z]{2})(\\d{1,2})(${SERIES}{0,3})(\\d{1,4})$`);
