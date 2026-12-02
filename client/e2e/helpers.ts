@@ -82,6 +82,8 @@ export async function signIn(page: Page, role: "guard" | "resident" | "admin") {
   await page.goto("/login");
   await page.getByRole("button", { name: new RegExp(`Continue as ${role}`) }).click();
   await page.waitForURL(`**/${role}`);
+  // Live updates are connected (the dot in the top bar), so reads sent from now on show up.
+  await page.getByText("Live", { exact: true }).waitFor();
 }
 
 /** A plate nobody in the seed has: UP32 + 2 letters + 4 digits, unique per call. */

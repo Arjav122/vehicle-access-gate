@@ -58,12 +58,13 @@ export function connectRealtime(
     reconnectionDelay: 1000,
     reconnectionDelayMax: 30_000,
   });
-  let everConnected = false;
-
   socket.on("connect", () => {
     onState("live");
-    if (everConnected) void client.invalidateQueries(); // missed events: refetch everything
-    everConnected = true;
+    // Refetch on EVERY connect, the first one included: a screen loads its data and only then
+    // joins its rooms, so an event in that gap (a car arriving as the guard opens the console)
+    // would otherwise be missed until the next timed refetch. After a reconnect this also
+    // catches everything sent while offline.
+    void client.invalidateQueries();
   });
   socket.on("disconnect", () => {
     onState("offline");

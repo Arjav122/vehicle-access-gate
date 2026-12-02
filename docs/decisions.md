@@ -396,6 +396,12 @@ One section per decision: context, decision, alternatives, consequences. Newest 
   - A full reseed now takes about 30 seconds and gives about 430 reads and 105 visits.
   - Building this demo found two real bugs: Q in a plate series (D37) and shared snapshot URLs (D38).
 
+## D40. Screens refetch on every socket connect, the first one included
+
+- **Context:** a screen fetches its data, *then* its Socket.io connection joins the rooms. An event in that gap was lost; for example, a car arriving just as the guard opens the console stayed invisible until the 60-second timed refetch. The client refetched only after a *re*connect (D26). CI caught it: end-to-end journey 1 sent a camera read right after sign-in and the arrival never appeared.
+- **Decision:** refetch everything on every `connect`. The journeys also wait for the "Live" indicator before sending camera reads.
+- **Consequences:** one extra small round of fetches when a screen opens. No event can fall into the gap. The unit test now checks the refetch on the first connect too.
+
 ## Deferred
 
 - **Telegram approvals** (stretch): not built in Phase 4. The approval service already takes a `channel`, so the webhook only needs to call `residentDecides(…, "telegram")`.

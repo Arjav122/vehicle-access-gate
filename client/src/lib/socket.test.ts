@@ -70,19 +70,22 @@ describe("connectRealtime", () => {
     expect(onEvent).toHaveBeenCalledWith(event);
   });
 
-  it("refetches everything after a reconnect, not after the first connect", () => {
+  // Regression (CI journey 1): a car read between the first fetch and the socket joining its
+  // rooms was missed, because only REconnects refetched.
+  it("refetches everything on every connect, the first one included", () => {
     const client = new QueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
     const onState = vi.fn();
     connectRealtime(client, vi.fn(), onState);
     expect(onState).toHaveBeenLastCalledWith("connecting");
-    fire("connect");
     expect(invalidate).not.toHaveBeenCalled();
+    fire("connect");
+    expect(invalidate).toHaveBeenCalledTimes(1);
     expect(onState).toHaveBeenLastCalledWith("live");
     fire("disconnect");
     expect(onState).toHaveBeenLastCalledWith("offline");
     fire("connect");
-    expect(invalidate).toHaveBeenCalledWith();
+    expect(invalidate).toHaveBeenCalledTimes(2);
   });
 
   it("refreshes an expired token and tries again", async () => {
